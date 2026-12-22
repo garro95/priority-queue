@@ -776,6 +776,76 @@ mod doublepq_tests {
     }
 
     #[test]
+    fn extend_empty_compares_no_more_than_from_vec() {
+        use std::cell::Cell;
+        use std::cmp::Ordering;
+        use std::rc::Rc;
+
+        // A priority that adds one to a shared counter every time it is compared.
+        struct CountedPriority {
+            value: u32,
+            comparisons: Rc<Cell<usize>>,
+        }
+
+        impl PartialEq for CountedPriority {
+            fn eq(&self, other: &Self) -> bool {
+                self.cmp(other) == Ordering::Equal
+            }
+        }
+
+        impl Eq for CountedPriority {}
+
+        impl PartialOrd for CountedPriority {
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                Some(self.cmp(other))
+            }
+        }
+
+        impl Ord for CountedPriority {
+            fn cmp(&self, other: &Self) -> Ordering {
+                self.comparisons.set(self.comparisons.get() + 1);
+                self.value.cmp(&other.value)
+            }
+        }
+
+        // Entries whose items and priorities both run from 0 up to `count`.
+        fn ascending_entries(
+            count: u32,
+            comparisons: &Rc<Cell<usize>>,
+        ) -> Vec<(u32, CountedPriority)> {
+            (0..count)
+                .map(|value| {
+                    let priority = CountedPriority {
+                        value,
+                        comparisons: Rc::clone(comparisons),
+                    };
+                    (value, priority)
+                })
+                .collect()
+        }
+
+        let comparisons = Rc::new(Cell::new(0));
+        drop(DoublePriorityQueue::<_, _>::from(ascending_entries(
+            1024,
+            &comparisons,
+        )));
+        let from_vec_comparisons = comparisons.replace(0);
+
+        let mut pq = DoublePriorityQueue::<_, _>::new();
+        pq.extend(ascending_entries(1024, &comparisons));
+        let extend_comparisons = comparisons.get();
+
+        assert!(
+            extend_comparisons <= from_vec_comparisons,
+            "extend made {} comparisons, From<Vec> made {}",
+            extend_comparisons,
+            from_vec_comparisons
+        );
+        let descending: Vec<u32> = (0..1024).rev().collect();
+        assert_eq!(pq.into_descending_sorted_vec(), descending);
+    }
+
+    #[test]
     fn iter() {
         let mut pq = DoublePriorityQueue::new();
         pq.push("a", 1);

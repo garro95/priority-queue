@@ -172,7 +172,17 @@ impl From<IndexMapTryReserveError> for TryReserveError {
 // while `extend` takes O(len2 * log_2(len1)) operations
 // and about 1 * len2 * log_2(len1) comparisons in the worst case,
 // assuming len1 >= len2.
+// That estimate uses the size of the heap before the batch, which
+// undercounts by at most one comparison per push under that assumption.
+// A larger batch always rebuilds. With len1 < len2, rebuilding takes
+// fewer than 4 * len2 comparisons by the estimate above, while pushing
+// takes about len2 * log_2(len2), since the heap grows past len2 entries.
+// By these estimates rebuilding wins once len2 is above 16, and smaller
+// batches cost a few dozen comparisons either way.
 fn better_to_rebuild(len1: usize, len2: usize) -> bool {
+    if len1 < len2 {
+        return true;
+    }
     // log(1) == 0, so the inequation always falsy
     // log(0) is inapplicable and produces panic
     if len1 <= 1 {
